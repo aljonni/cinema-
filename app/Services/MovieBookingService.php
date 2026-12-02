@@ -43,6 +43,15 @@ class MovieBookingService
             ->withQueryString();
     }
 
+    public function getCustomerBookings(string $email): LengthAwarePaginator
+    {
+        return MovieBooking::query()
+            ->where('customer_email', strtolower($email))
+            ->with(self::BOOKING_RELATIONS)
+            ->latest('booking_id')
+            ->paginate(10);
+    }
+
     public function getCreateData(): array
     {
         return [
@@ -60,6 +69,14 @@ class MovieBookingService
     public function getBooking(MovieBooking $booking): MovieBooking
     {
         return $booking->load(self::BOOKING_RELATIONS);
+    }
+
+    public function getCustomerBooking(MovieBooking $booking, string $email): MovieBooking
+    {
+        return MovieBooking::query()
+            ->where('customer_email', strtolower($email))
+            ->with(self::BOOKING_RELATIONS)
+            ->findOrFail($booking->booking_id);
     }
 
     public function createMovieBooking(array $data): MovieBooking

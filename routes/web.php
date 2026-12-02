@@ -1,25 +1,45 @@
 <?php
 
+use App\Http\Controllers\CinemaHallController;
+use App\Http\Controllers\CustomerBookingController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\MovieBookingController;
+use App\Http\Controllers\MovieCatalogController;
+use App\Http\Controllers\MovieController;
+use App\Http\Controllers\ShowtimeController;
+use App\Models\Movie;
+use App\Models\MovieBooking;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
-use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\CinemaHallController;
-use App\Http\Controllers\MovieController;
-use App\Http\Controllers\MovieBookingController;
-use App\Http\Controllers\ShowtimeController;
 
 Route::get('/', function () {
     return Inertia::render('welcome');
 })->name('home');
+
+Route::get('movies', fn () => Inertia::render('movies'))->name('movies.browse');
+Route::get('movies/{movie}', fn (Movie $movie) => Inertia::render('movie-details', ['movieId' => $movie->id]))
+    ->name('movies.show');
+Route::get('showtimes/browse', fn () => Inertia::render('showtimes'))->name('showtimes.browse');
+Route::get('catalog/movies', [MovieCatalogController::class, 'index'])->name('catalog.movies.index');
+Route::get('catalog/movies/{movie}', [MovieCatalogController::class, 'show'])->name('catalog.movies.show');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', function () {
         return Inertia::render('dashboard');
     })->name('dashboard');
     Route::get('dashboard/stats', [DashboardController::class, 'stats'])->name('dashboard.stats');
-    Route::get('movies', fn () => Inertia::render('movies'))->name('movies.index');
+    Route::get('admin/movies', fn () => Inertia::render('admin/movies'))->name('admin.movies.index');
     Route::get('booking', fn () => Inertia::render('booking'))->name('booking.create');
+    Route::get('ticket-type', fn () => Inertia::render('ticket-type'))->name('booking.ticket-type');
+    Route::get('booking/summary', fn () => Inertia::render('booking-summary'))->name('booking.summary');
+    Route::get('booking/confirmation/{booking}', fn (MovieBooking $booking) => Inertia::render('booking-confirmation', [
+        'bookingId' => $booking->booking_id,
+    ]))->name('booking.confirmation');
     Route::get('payment', fn () => Inertia::render('payment'))->name('payment.create');
+    Route::get('my-bookings', fn () => Inertia::render('my-bookings'))->name('my-bookings.index');
+    Route::get('my-bookings/data', [CustomerBookingController::class, 'index'])->name('my-bookings.data');
+    Route::get('my-bookings/{booking}/data', [CustomerBookingController::class, 'show'])->name('my-bookings.show');
+    Route::post('my-bookings', [CustomerBookingController::class, 'store'])->name('my-bookings.store');
 
     Route::get('showtimes/create', [ShowtimeController::class, 'create'])->name('showtimes.create');
     Route::get('showtimes', [ShowtimeController::class, 'index'])->name('showtimes.index');

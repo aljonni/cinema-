@@ -621,8 +621,8 @@ export default function Dashboard() {
 
                     <header>
                         <p className="text-muted-foreground text-sm font-medium">Cinema operations</p>
-                        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Dashboard</h1>
-                        <p className="text-muted-foreground mt-2">A quick overview of your cinema's activity and system information.</p>
+                        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Admin Dashboard</h1>
+                        <p className="text-muted-foreground mt-2">Manage movies, screenings, seats, and customer bookings.</p>
                     </header>
 
                     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

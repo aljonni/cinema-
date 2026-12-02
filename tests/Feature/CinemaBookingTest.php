@@ -4,14 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\CinemaHall;
 use App\Models\Movie;
-use App\Models\MovieBooking;
 use App\Models\Seat;
 use App\Models\Showtime;
 use App\Models\User;
 use App\Services\CinemaHallService;
 use App\Services\MovieBookingService;
-use App\Services\ShowtimeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -295,6 +294,81 @@ class CinemaBookingTest extends TestCase
         $this->assertDatabaseCount('cinema_halls', 0);
     }
 
+    public function test_public_movie_catalog_lists_upcoming_screenings_without_authentication(): void
+    {
+        [$showtime] = $this->makeShowtimeAndSeat();
+        $showtime->update(['showtime_start' => now()->addDay()]);
+
+        $this->getJson('/catalog/movies')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.title', 'Test Movie')
+            ->assertJsonPath('0.showtimes.0.cinema_hall.hall_number', '1');
+
+        $this->getJson("/catalog/movies/{$showtime->movie_id}")
+            ->assertOk()
+            ->assertJsonPath('title', 'Test Movie')
+            ->assertJsonPath('showtimes.0.id', $showtime->id);
+    }
+
+    public function test_guests_can_open_the_customer_discovery_pages(): void
+    {
+        $this->get('/')->assertOk();
+        $this->get('/movies')->assertOk();
+        $this->get('/showtimes/browse')->assertOk();
+    }
+
+    public function test_customer_booking_history_and_admin_pages_require_authentication(): void
+    {
+        $this->get('/booking')->assertRedirect(route('login'));
+        $this->get('/ticket-type')->assertRedirect(route('login'));
+        $this->get('/booking/summary')->assertRedirect(route('login'));
+        $this->get('/my-bookings')->assertRedirect(route('login'));
+        $this->get('/dashboard')->assertRedirect(route('login'));
+        $this->get('/admin/movies')->assertRedirect(route('login'));
+    }
+
+    public function test_customer_bookings_are_owned_by_the_authenticated_email(): void
+    {
+        $user = User::factory()->create(['email' => 'signed-in@example.com']);
+        $this->actingAs($user);
+        [$showtime, $seat] = $this->makeShowtimeAndSeat();
+        $showtime->update(['showtime_start' => now()->addDay()]);
+        $otherSeat = Seat::create([
+            'cinema_hall_id' => $seat->cinema_hall_id,
+            'seat_code' => 'A2',
+        ]);
+
+        $createdBooking = $this->postJson('/my-bookings', [
+            'customer_email' => 'someone-else@example.com',
+            'showtime_id' => $showtime->id,
+            'seat_id' => $seat->id,
+            'ticket_type' => 'standard',
+        ])
+            ->assertCreated()
+            ->assertJsonPath('customer_email', 'signed-in@example.com');
+        $customerBookingId = $createdBooking->json('booking_id');
+
+        $otherBooking = app(MovieBookingService::class)->createMovieBooking([
+            'customer_email' => 'someone-else@example.com',
+            'showtime_id' => $showtime->id,
+            'seat_id' => $otherSeat->id,
+            'ticket_type' => 'standard',
+        ]);
+
+        $this->getJson('/my-bookings/data')
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.customer_email', 'signed-in@example.com');
+
+        $this->getJson("/my-bookings/{$customerBookingId}/data")
+            ->assertOk()
+            ->assertJsonPath('booking_id', $customerBookingId)
+            ->assertJsonPath('showtime.movie.title', 'Test Movie');
+
+        $this->getJson("/my-bookings/{$otherBooking->booking_id}/data")->assertNotFound();
+    }
+
     public function test_movie_and_hall_catalog_records_can_be_edited(): void
     {
         $this->actingAs(User::factory()->create());
@@ -346,6 +420,7 @@ class CinemaBookingTest extends TestCase
     {
         $this->actingAs(User::factory()->create());
         [$showtime] = $this->makeShowtimeAndSeat();
+        $newShowtimeStart = now()->addDays(3)->setTime(20, 0);
         $movie = Movie::create(['title' => 'Second Movie', 'rating' => '7']);
         $hall = app(CinemaHallService::class)->create([
             'hall_number' => '2',
@@ -355,7 +430,7 @@ class CinemaBookingTest extends TestCase
         $this->putJson("/showtimes/{$showtime->id}", [
             'movie_id' => $movie->id,
             'cinema_hall_id' => $hall->id,
-            'showtime_start' => '2026-12-01 20:00:00',
+            'showtime_start' => $newShowtimeStart->format('Y-m-d H:i:s'),
         ])->assertOk()
             ->assertJsonPath('movie.id', $movie->id)
             ->assertJsonPath('cinema_hall.id', $hall->id);
@@ -430,10 +505,11 @@ class CinemaBookingTest extends TestCase
             ->assertJsonPath('movies.0.title', 'Test Movie')
             ->assertJsonPath('cinema_halls.0.hall_number', '1');
 
+        $createdShowtimeStart = now()->addDays(4)->setTime(21, 0);
         $this->postJson('/showtimes', [
             'movie_id' => $showtime->movie_id,
             'cinema_hall_id' => $hall->id,
-            'showtime_start' => '2026-12-01 21:00:00',
+            'showtime_start' => $createdShowtimeStart->format('Y-m-d H:i:s'),
         ])->assertCreated();
         $this->postJson('/showtimes', [
             'movie_id' => $showtime->movie_id,
@@ -441,11 +517,12 @@ class CinemaBookingTest extends TestCase
             'showtime_start' => now()->subDay()->toISOString(),
         ])->assertUnprocessable()->assertJsonValidationErrors('showtime_start');
 
+        $updatedShowtimeStart = now()->addDays(3)->setTime(20, 0);
         $this->putJson("/showtimes/{$showtime->id}", [
-            'showtime_start' => '2026-12-01 20:00:00',
+            'showtime_start' => $updatedShowtimeStart->format('Y-m-d H:i:s'),
         ])->assertOk()->assertJsonPath(
             'showtime_start',
-            \Illuminate\Support\Carbon::parse('2026-12-01 20:00:00', config('app.timezone'))
+            Carbon::parse($updatedShowtimeStart->format('Y-m-d H:i:s'), config('app.timezone'))
                 ->utc()
                 ->format('Y-m-d\TH:i:s.u\Z'),
         );
@@ -490,7 +567,7 @@ class CinemaBookingTest extends TestCase
         $showtime = Showtime::create([
             'movie_id' => $movie->id,
             'cinema_hall_id' => $hall->id,
-            'showtime_start' => '2026-12-01 19:00:00',
+            'showtime_start' => now()->addDays(2),
         ]);
 
         return [$showtime, $seat];

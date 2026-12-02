@@ -2,37 +2,15 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import AppLayout from '@/layouts/app-layout';
+import CustomerLayout from '@/layouts/customer-layout';
 import { formatCurrency, requestJson } from '@/lib/cinema-api';
-import { type BreadcrumbItem } from '@/types';
-import { Head, Link } from '@inertiajs/react';
-import { Armchair, CalendarDays, CheckCircle2, CreditCard, LoaderCircle, Ticket, Wallet } from 'lucide-react';
+import { type CheckoutDraft } from '@/types/cinema';
+import { Link, router } from '@inertiajs/react';
+import { Armchair, CalendarDays, CreditCard, LoaderCircle, Ticket, Wallet } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 type PaymentMethod = 'card' | 'ewallet' | 'cash';
 type DraftIssue = 'missing' | 'invalid' | 'unreadable';
-
-type CheckoutDraft = {
-    customerEmail: string;
-    showtimeId: number;
-    seatId: number;
-    ticketType: string;
-    ticketPrice: number;
-    serviceFee: number;
-    movieTitle: string;
-    movieRating: string;
-    showtimeStart: string;
-    hallNumber: string;
-    seatCode: string;
-};
-
-type Booking = {
-    booking_id: number;
-    total_amount: string;
-    payment_status: string;
-};
-
-const breadcrumbs: BreadcrumbItem[] = [{ title: 'Payment', href: '/payment' }];
 
 const paymentMethods: { value: PaymentMethod; label: string; detail: string; icon: typeof CreditCard }[] = [
     { value: 'card', label: 'Credit or debit card', detail: 'Card payment preference', icon: CreditCard },
@@ -61,6 +39,7 @@ function isCheckoutDraft(value: unknown): value is CheckoutDraft {
 
     return (
         typeof draft.customerEmail === 'string' &&
+        Number.isInteger(draft.movieId) &&
         Number.isInteger(draft.showtimeId) &&
         Number.isInteger(draft.seatId) &&
         typeof draft.ticketType === 'string' &&
@@ -91,7 +70,6 @@ export default function Payment() {
     const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [booking, setBooking] = useState<Booking | null>(null);
 
     useEffect(() => {
         const rawDraft = sessionStorage.getItem('cinema-checkout');
@@ -119,7 +97,7 @@ export default function Payment() {
         setError(null);
 
         try {
-            const result = await requestJson<Booking>('/movie-bookings', {
+            const result = await requestJson<{ booking_id: number }>('/my-bookings', {
                 method: 'POST',
                 body: JSON.stringify({
                     customer_email: draft.customerEmail,
@@ -130,7 +108,7 @@ export default function Payment() {
                 }),
             });
             sessionStorage.removeItem('cinema-checkout');
-            setBooking(result);
+            router.visit(`/booking/confirmation/${result.booking_id}`);
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : 'Unable to reserve this seat.');
         } finally {
@@ -139,36 +117,16 @@ export default function Payment() {
     }
 
     return (
-        <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="Payment and booking confirmation" />
-            <main className="bg-muted/20 min-h-full">
+        <CustomerLayout title="Payment">
+            <main className="bg-background min-h-[calc(100svh-8rem)]">
                 <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-6 lg:p-8">
                     <header>
-                        <p className="text-muted-foreground text-sm font-medium">Booking checkout</p>
+                        <p className="text-muted-foreground text-sm font-medium">Step 4 of 5 · Booking checkout</p>
                         <h1 className="mt-1 text-3xl font-semibold tracking-tight">Payment</h1>
                         <p className="text-muted-foreground mt-2">Review your booking details and choose how you plan to pay.</p>
                     </header>
 
-                    {booking ? (
-                        <Card>
-                            <CardContent className="flex flex-col items-center py-14 text-center">
-                                <div className="bg-primary/10 text-primary rounded-full p-4">
-                                    <CheckCircle2 className="size-9" />
-                                </div>
-                                <h2 className="mt-5 text-2xl font-semibold">Seat reserved</h2>
-                                <p className="text-muted-foreground mt-2 max-w-lg">
-                                    Booking #{booking.booking_id} is saved. Its payment status is {booking.payment_status}; online payments are not
-                                    processed by this system yet.
-                                </p>
-                                <Badge variant="secondary" className="mt-4 capitalize">
-                                    {booking.payment_status}
-                                </Badge>
-                                <Button asChild className="mt-6">
-                                    <Link href="/dashboard">Return to dashboard</Link>
-                                </Button>
-                            </CardContent>
-                        </Card>
-                    ) : draftError ? (
+                    {draftError ? (
                         <Card>
                             <CardContent className="flex flex-col items-center py-14 text-center">
                                 <div className="bg-primary/10 text-primary rounded-full p-4">
@@ -177,7 +135,7 @@ export default function Payment() {
                                 <h2 className="mt-5 text-xl font-semibold">{draftIssueCopy[draftError].title}</h2>
                                 <p className="text-muted-foreground mt-2 max-w-md text-sm">{draftIssueCopy[draftError].message}</p>
                                 <Button className="mt-6" asChild>
-                                    <Link href="/booking">Start a booking</Link>
+                                    <Link href="/movies">Start a booking</Link>
                                 </Button>
                             </CardContent>
                         </Card>
@@ -279,7 +237,7 @@ export default function Payment() {
                                         ))}
                                         <div className="mt-3 flex flex-col-reverse justify-between gap-3 sm:flex-row">
                                             <Button variant="outline" asChild>
-                                                <Link href="/booking">Back to seat selection</Link>
+                                                <Link href="/booking/summary">Back to booking summary</Link>
                                             </Button>
                                             <Button onClick={() => void confirmBooking()} disabled={submitting}>
                                                 {submitting && <LoaderCircle className="animate-spin" />}
@@ -300,6 +258,6 @@ export default function Payment() {
                     )}
                 </div>
             </main>
-        </AppLayout>
+        </CustomerLayout>
     );
 }
